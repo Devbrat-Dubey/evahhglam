@@ -1,0 +1,10 @@
+# Normalise line endings. Shell scripts and git hooks MUST stay LF or bash on
+# Windows fails with "$'\r': command not found". PowerShell is happiest with CRLF.
+* text=auto
+*.sh        text eol=lf
+.husky/*    text eol=lf
+.commit-seq text eol=lf
+*.ps1       text eol=crlf
+*.png binary
+*.jpg binary
+*.woff2 binary
