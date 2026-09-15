@@ -1,5 +1,9 @@
 # Enforce sequenced commit messages: [EGM-XXXX]: description
 # Only the subject (first line) is checked, so bodies and trailers are allowed.
+#
+# Ignore SIGPIPE: if whoever invoked git closes our output early, we must still
+# reach `exit 1` rather than be killed mid-message and let the commit through.
+trap '' PIPE
 MSG_FILE="$1"
 SUBJECT="$(head -n 1 "$MSG_FILE")"
 PATTERN='^\[EGM-[0-9]{4}\]: .+'
