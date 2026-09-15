@@ -31,19 +31,18 @@ NEXT=$((10#$CURRENT + 1))
 PADDED="$(printf '%04d' "$NEXT")"
 FULL_MESSAGE="[$PREFIX-$PADDED]: $MESSAGE"
 
-# Persist the number first so it is part of the same commit.
-echo "$NEXT" > "$SEQ_FILE"
-
 cd "$ROOT"
 git add -A
-git add "$SEQ_FILE"
 
+# Refuse before touching the counter, so an empty run never burns a number.
 if git diff --cached --quiet; then
-  # Nothing to commit — roll the counter back so numbers stay contiguous.
-  echo "$CURRENT" > "$SEQ_FILE"
   echo "Nothing to commit; .commit-seq left at $CURRENT." >&2
   exit 1
 fi
+
+# Persist the number so it is part of the same commit.
+echo "$NEXT" > "$SEQ_FILE"
+git add "$SEQ_FILE"
 
 if ! git commit -m "$FULL_MESSAGE"; then
   # Hook or git failure — roll the counter back.

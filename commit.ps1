@@ -40,19 +40,20 @@ function Write-Seq([int]$n) {
   [System.IO.File]::WriteAllText($SeqFile, "$n`n")
 }
 
-Write-Seq $Next
-
 Push-Location $Root
 try {
   git add -A
-  git add $SeqFile
 
+  # Refuse before touching the counter, so an empty run never burns a number.
   git diff --cached --quiet
   if ($LASTEXITCODE -eq 0) {
-    Write-Seq $Current
     Write-Error "Nothing to commit; .commit-seq left at $Current."
     exit 1
   }
+
+  # Persist the number so it is part of the same commit.
+  Write-Seq $Next
+  git add $SeqFile
 
   git commit -m $FullMessage
   if ($LASTEXITCODE -ne 0) {
