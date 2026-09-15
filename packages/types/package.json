@@ -1,0 +1,22 @@
+{
+  "name": "@evahhglam/types",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared domain types for Evahhglam web, mobile and api",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "clean": "rimraf dist .turbo"
+  },
+  "dependencies": {
+    "@evahhglam/constants": "workspace:*"
+  },
+  "devDependencies": {
+    "rimraf": "^6.0.1",
+    "typescript": "^5.5.4"
+  }
+}

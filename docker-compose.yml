@@ -1,0 +1,32 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: evahhglam-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: evahhglam
+      POSTGRES_PASSWORD: evahhglam_dev_password
+      POSTGRES_DB: evahhglam
+    ports:
+      - "5432:5432"
+    volumes:
+      - evahhglam_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evahhglam -d evahhglam"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Optional: uncomment when session/cart caching or rate limiting is added.
+  # redis:
+  #   image: redis:7-alpine
+  #   container_name: evahhglam-redis
+  #   restart: unless-stopped
+  #   ports:
+  #     - "6379:6379"
+  #   volumes:
+  #     - evahhglam_redisdata:/data
+
+volumes:
+  evahhglam_pgdata:
+  # evahhglam_redisdata:

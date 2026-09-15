@@ -1,0 +1,67 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html {
+    @apply scroll-smooth antialiased;
+  }
+
+  body {
+    @apply bg-ivory font-sans text-ink;
+    font-feature-settings: 'kern', 'liga', 'ss01';
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-serif font-medium tracking-tight text-ink;
+  }
+
+  ::selection {
+    @apply bg-champagne-300 text-ink;
+  }
+}
+
+@layer components {
+  .eyebrow {
+    @apply text-[11px] font-medium uppercase tracking-luxe text-gold-600;
+  }
+
+  .container-content {
+    @apply mx-auto w-full max-w-content px-5 sm:px-8;
+  }
+
+  .hairline {
+    @apply border-t border-ink/10;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-none px-7 py-3.5 text-[12px] font-medium uppercase tracking-luxe transition-all duration-300 ease-silk;
+  }
+
+  .btn-primary {
+    @apply btn bg-ink text-ivory hover:bg-gold-600;
+  }
+
+  .btn-outline {
+    @apply btn border border-ink/80 bg-transparent text-ink hover:border-gold-600 hover:text-gold-600;
+  }
+
+  .btn-ghost {
+    @apply btn text-ink underline-offset-4 hover:text-gold-600 hover:underline;
+  }
+
+  .input {
+    @apply w-full border-0 border-b border-ink/25 bg-transparent px-0 py-2.5 text-[15px] text-ink placeholder:text-ink-100 focus:border-gold-600 focus:outline-none focus:ring-0;
+  }
+
+  .label {
+    @apply mb-1.5 block text-[11px] font-medium uppercase tracking-luxe text-ink-200;
+  }
+}

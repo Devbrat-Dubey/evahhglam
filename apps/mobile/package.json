@@ -1,0 +1,31 @@
+{
+  "name": "@evahhglam/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Evahhglam Android/iOS app — Expo + React Native (scaffold only)",
+  "main": "index.ts",
+  "scripts": {
+    "dev": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web",
+    "typecheck": "tsc --noEmit",
+    "clean": "rimraf .expo .turbo"
+  },
+  "dependencies": {
+    "@evahhglam/constants": "workspace:*",
+    "@evahhglam/types": "workspace:*",
+    "@evahhglam/validation": "workspace:*",
+    "expo": "~51.0.39",
+    "expo-status-bar": "~1.12.1",
+    "react": "18.2.0",
+    "react-native": "0.74.5",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.25.2",
+    "@types/react": "~18.2.79",
+    "rimraf": "^6.0.1",
+    "typescript": "~5.3.3"
+  }
+}

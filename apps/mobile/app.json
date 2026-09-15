@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "Evahhglam",
+    "slug": "evahhglam",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "evahhglam",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": false,
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#FDFBF7"
+    },
+    "assetBundlePatterns": ["**/*"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.evahhglam.app"
+    },
+    "android": {
+      "package": "com.evahhglam.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#FDFBF7"
+      }
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "extra": {
+      "apiUrl": "http://localhost:4000/api"
+    }
+  }
+}

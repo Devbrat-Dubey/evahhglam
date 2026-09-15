@@ -1,0 +1,472 @@
+// Evahhglam — data model
+// ---------------------------------------------------------------------------
+// Conventions
+//   • ids are cuid strings
+//   • money is Decimal(12,2) in the store currency (INR by default)
+//   • weights are Decimal(10,3) grams
+//   • every table has createdAt/updatedAt
+//
+// Business rules encoded here
+//   • Product.pricingMode = FIXED | WEIGHT_BASED (see docs/ARCHITECTURE.md)
+//   • OrderItem.priceAtPurchase is a frozen snapshot — never recomputed
+//   • MetalRateSnapshot is append-only; "current rate" = latest row per metal+purity
+// ---------------------------------------------------------------------------
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// Enums
+// ============================================================================
+
+enum UserRole {
+  CUSTOMER
+  ADMIN
+}
+
+enum MetalType {
+  GOLD
+  SILVER
+  PLATINUM
+  DIAMOND // for diamond-set pieces where the stone, not the metal, drives price
+  GEMSTONE
+  FASHION // base metal / alloy / plated costume jewelry
+}
+
+enum PricingMode {
+  FIXED
+  WEIGHT_BASED
+}
+
+enum OrderStatus {
+  PENDING // created, awaiting payment
+  PAYMENT_FAILED
+  CONFIRMED // paid
+  PROCESSING // being made / packed
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentProvider {
+  STRIPE
+  RAZORPAY
+  MOCK
+}
+
+enum PaymentStatus {
+  PENDING
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+enum AddressType {
+  SHIPPING
+  BILLING
+}
+
+// ============================================================================
+// Users & addresses
+// ============================================================================
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  phone        String?  @unique
+  passwordHash String
+  firstName    String
+  lastName     String?
+  role         UserRole @default(CUSTOMER)
+  isActive     Boolean  @default(true)
+
+  addresses Address[]
+  cart      Cart?
+  orders    Order[]
+  wishlist  Wishlist?
+  reviews   Review[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+}
+
+model Address {
+  id         String      @id @default(cuid())
+  userId     String
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type       AddressType @default(SHIPPING)
+  label      String? // "Home", "Office"
+  fullName   String
+  phone      String
+  line1      String
+  line2      String?
+  city       String
+  state      String
+  postalCode String
+  country    String      @default("IN")
+  isDefault  Boolean     @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@map("addresses")
+}
+
+// ============================================================================
+// Catalogue
+// ============================================================================
+
+/// Self-referencing tree: Gold → Rings / Necklaces / Bangles, etc.
+model Category {
+  id          String  @id @default(cuid())
+  name        String
+  slug        String  @unique
+  description String?
+  imageUrl    String?
+  sortOrder   Int     @default(0)
+  isActive    Boolean @default(true)
+
+  parentId String?
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children Category[] @relation("CategoryTree")
+
+  products Product[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([parentId])
+  @@map("categories")
+}
+
+model Product {
+  id               String  @id @default(cuid())
+  sku              String  @unique
+  name             String
+  slug             String  @unique
+  description      String
+  shortDescription String?
+
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  metalType MetalType
+  /// e.g. "22K", "18K", "925" — used with metalType to look up the rate
+  purity    String?
+
+  // --- Pricing -------------------------------------------------------------
+  pricingMode         PricingMode @default(FIXED)
+  /// FIXED: the sell price. WEIGHT_BASED: optional floor / display price, ignored for calc.
+  basePrice           Decimal?    @db.Decimal(12, 2)
+  /// WEIGHT_BASED: net metal weight in grams
+  weightGrams         Decimal?    @db.Decimal(10, 3)
+  /// WEIGHT_BASED: added on top of metal value, as a percentage (e.g. 12.5)
+  makingChargePercent Decimal?    @db.Decimal(5, 2)
+  /// WEIGHT_BASED: fixed stone/diamond value added after making charges
+  stoneCharge         Decimal?    @db.Decimal(12, 2)
+  /// Optional strike-through "was" price for display
+  compareAtPrice      Decimal?    @db.Decimal(12, 2)
+
+  // --- Merchandising -------------------------------------------------------
+  isActive   Boolean  @default(true)
+  isFeatured Boolean  @default(false)
+  isNew      Boolean  @default(false)
+  tags       String[] @default([])
+
+  // --- Aggregates (denormalised, maintained by the reviews service) ----------
+  ratingAverage Decimal @default(0) @db.Decimal(3, 2)
+  ratingCount   Int     @default(0)
+
+  variants      ProductVariant[]
+  images        ProductImage[]
+  cartItems     CartItem[]
+  orderItems    OrderItem[]
+  wishlistItems WishlistItem[]
+  reviews       Review[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([categoryId])
+  @@index([metalType])
+  @@index([isFeatured, isActive])
+  @@map("products")
+}
+
+/// Size / length / stone-grade variants. Stock lives here, not on Product.
+model ProductVariant {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  sku        String @unique
+  /// e.g. "Size 12", "18 inch", "VS1 / G"
+  label      String
+  /// Free-form attribute bag: { "ringSize": "12", "chainLength": "18in" }
+  attributes Json   @default("{}")
+
+  /// Overrides for this variant; null → inherit from product
+  priceOverride       Decimal? @db.Decimal(12, 2)
+  weightGramsOverride Decimal? @db.Decimal(10, 3)
+
+  stockQuantity Int     @default(0)
+  isDefault     Boolean @default(false)
+  isActive      Boolean @default(true)
+
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([productId])
+  @@map("product_variants")
+}
+
+/// Cloudinary-backed images. `publicId` is the Cloudinary asset id; `url` is the
+/// delivery URL (placeholder for now).
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  url       String
+  publicId  String?
+  altText   String?
+  sortOrder Int     @default(0)
+  isPrimary Boolean @default(false)
+  width     Int?
+  height    Int?
+
+  createdAt DateTime @default(now())
+
+  @@index([productId, sortOrder])
+  @@map("product_images")
+}
+
+// ============================================================================
+// Cart
+// ============================================================================
+
+/// One cart per user; anonymous carts have userId = null and are addressed by id
+/// via the x-cart-id header until the user signs in and the carts are merged.
+model Cart {
+  id     String  @id @default(cuid())
+  userId String? @unique
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  items CartItem[]
+
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@map("carts")
+}
+
+model CartItem {
+  id     String @id @default(cuid())
+  cartId String
+  cart   Cart   @relation(fields: [cartId], references: [id], onDelete: Cascade)
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  variantId String?
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  quantity Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([cartId, productId, variantId])
+  @@index([cartId])
+  @@map("cart_items")
+}
+
+// ============================================================================
+// Orders
+// ============================================================================
+
+model Order {
+  id          String      @id @default(cuid())
+  orderNumber String      @unique // human-friendly, e.g. EVG-2025-000123
+  userId      String?
+  user        User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  status      OrderStatus @default(PENDING)
+
+  // Contact + shipping snapshot (copied from Address so later edits don't alter history)
+  email              String
+  phone              String
+  shippingName       String
+  shippingLine1      String
+  shippingLine2      String?
+  shippingCity       String
+  shippingState      String
+  shippingPostalCode String
+  shippingCountry    String  @default("IN")
+
+  currency       String  @default("INR")
+  subtotal       Decimal @db.Decimal(12, 2)
+  shippingFee    Decimal @default(0) @db.Decimal(12, 2)
+  taxAmount      Decimal @default(0) @db.Decimal(12, 2)
+  discountAmount Decimal @default(0) @db.Decimal(12, 2)
+  total          Decimal @db.Decimal(12, 2)
+
+  // Payment
+  paymentProvider PaymentProvider?
+  paymentStatus   PaymentStatus    @default(PENDING)
+  /// Provider-side reference: Stripe PaymentIntent id / Razorpay order id
+  paymentIntentId String?
+  paidAt          DateTime?
+
+  notes String?
+
+  items OrderItem[]
+
+  placedAt  DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([orderNumber])
+  @@map("orders")
+}
+
+/// Immutable line item. `priceAtPurchase` is what the customer paid per unit at
+/// the moment the order was placed. It is NEVER recomputed from live product /
+/// metal-rate data — gold and silver rates change daily.
+model OrderItem {
+  id      String @id @default(cuid())
+  orderId String
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  variantId String?
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  // Denormalised display snapshot so order history survives catalogue edits
+  productName  String
+  variantLabel String?
+  sku          String
+  imageUrl     String?
+
+  quantity Int
+
+  // ---- Frozen pricing ------------------------------------------------------
+  /// Unit price at purchase — the source of truth for this line forever.
+  priceAtPurchase Decimal @db.Decimal(12, 2)
+  /// quantity × priceAtPurchase, stored to avoid re-deriving.
+  lineTotal       Decimal @db.Decimal(12, 2)
+
+  // How the price was arrived at (for WEIGHT_BASED items) — audit trail only
+  pricingMode                   PricingMode
+  weightGramsAtPurchase         Decimal?           @db.Decimal(10, 3)
+  metalRateAtPurchase           Decimal?           @db.Decimal(12, 2)
+  makingChargePercentAtPurchase Decimal?           @db.Decimal(5, 2)
+  metalRateSnapshotId           String?
+  metalRateSnapshot             MetalRateSnapshot? @relation(fields: [metalRateSnapshotId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_items")
+}
+
+// ============================================================================
+// Wishlist
+// ============================================================================
+
+model Wishlist {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  items WishlistItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("wishlists")
+}
+
+model WishlistItem {
+  id         String   @id @default(cuid())
+  wishlistId String
+  wishlist   Wishlist @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([wishlistId, productId])
+  @@map("wishlist_items")
+}
+
+// ============================================================================
+// Reviews
+// ============================================================================
+
+model Review {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  rating             Int // 1–5, enforced in the service layer
+  title              String?
+  body               String
+  isVerifiedPurchase Boolean @default(false)
+  isApproved         Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([productId, userId])
+  @@index([productId, isApproved])
+  @@map("reviews")
+}
+
+// ============================================================================
+// Metal rates
+// ============================================================================
+
+/// Append-only log of metal prices per gram. The "current" rate for a
+/// (metalType, purity) pair is the row with the latest `effectiveAt`.
+/// Order items reference the exact snapshot used, so pricing is auditable.
+model MetalRateSnapshot {
+  id          String    @id @default(cuid())
+  metalType   MetalType
+  /// "24K", "22K", "18K", "14K", "925", "950", …
+  purity      String
+  /// Price per gram in `currency`
+  ratePerGram Decimal   @db.Decimal(12, 2)
+  currency    String    @default("INR")
+  /// Where the rate came from: "manual", "mock", "goldapi", …
+  source      String    @default("manual")
+  effectiveAt DateTime  @default(now())
+
+  orderItems OrderItem[]
+
+  createdAt DateTime @default(now())
+
+  @@index([metalType, purity, effectiveAt(sort: Desc)])
+  @@map("metal_rate_snapshots")
+}
